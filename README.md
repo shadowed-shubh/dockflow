@@ -2,6 +2,8 @@
 
 DockFlow is an open-source warehouse and fleet control tower. It combines warehouse inventory, shipment planning, barcode handling, and fleet visibility in one system. The project is being built in vertical slices; this repository currently covers inventory balances/transfers and the start of shipment planning.
 
+This project is licensed under the [MIT License](LICENSE).
+
 ## Current features
 
 - PostgreSQL-backed inventory balances and an immutable from/to transfer ledger.
