@@ -13,6 +13,10 @@ type Balance = {
 type Location = { id: string; kind: 'WAREHOUSE' | 'EXTERNAL'; name: string; site_id: string | null; site: string | null };
 type User = { id: string; email: string; role: string };
 type Shipment = { id: string; state: string; created_at: string; origin: string; destination: string; stops: { sequence: number; siteId: string; site: string }[]; lines: { id: string; skuId: string; skuCode: string; skuName: string; expectedQty: number }[] };
+type Vehicle = { id: string; registration: string };
+type Driver = { id: string; name: string };
+type TripStop = { id: string; sequence: number; site: string; arrivedAt: string | null; departedAt: string | null };
+type Trip = { id: string; state: string; registration: string; driver: string; shipment_id: string; shipment_state: string; stops: TripStop[] };
 type ApiResponse<T> = { data: T; error?: { message?: string } };
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -33,11 +37,16 @@ function App() {
   const [transferOpen, setTransferOpen] = React.useState(false);
   const [shipmentOpen, setShipmentOpen] = React.useState(false);
   const [shipments, setShipments] = React.useState<Shipment[]>([]);
+  const [trips, setTrips] = React.useState<Trip[]>([]);
+  const [vehicles, setVehicles] = React.useState<Vehicle[]>([]);
+  const [drivers, setDrivers] = React.useState<Driver[]>([]);
+  const [tripOpen, setTripOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [message, setMessage] = React.useState('');
   const [loginError, setLoginError] = React.useState('');
   const [transferError, setTransferError] = React.useState('');
   const [shipmentError, setShipmentError] = React.useState('');
+  const [tripError, setTripError] = React.useState('');
   const [email, setEmail] = React.useState('admin@dockflow.local');
   const [password, setPassword] = React.useState('');
   const [idempotencyKey, setIdempotencyKey] = React.useState(() => crypto.randomUUID());
@@ -46,9 +55,11 @@ function App() {
     fromStatus: 'SELLABLE', toStatus: 'SELLABLE', quantity: '1', reason: 'Internal transfer',
   });
   const [shipmentDraft, setShipmentDraft] = React.useState({ originSiteId: '', destinationSiteId: '', stops: [] as string[], lines: [{ skuId: '', expectedQty: '1' }] });
+  const [tripDraft, setTripDraft] = React.useState({ shipmentId: '', truckId: '', driverId: '' });
   const loginDialog = React.useRef<HTMLDialogElement>(null);
   const transferDialog = React.useRef<HTMLDialogElement>(null);
   const shipmentDialog = React.useRef<HTMLDialogElement>(null);
+  const tripDialog = React.useRef<HTMLDialogElement>(null);
 
   React.useEffect(() => {
     const dialog = loginDialog.current;
@@ -65,6 +76,11 @@ function App() {
     if (shipmentOpen && dialog && !dialog.open) dialog.showModal();
     if (!shipmentOpen && dialog?.open) dialog.close();
   }, [shipmentOpen]);
+  React.useEffect(() => {
+    const dialog = tripDialog.current;
+    if (tripOpen && dialog && !dialog.open) dialog.showModal();
+    if (!tripOpen && dialog?.open) dialog.close();
+  }, [tripOpen]);
 
   const refreshInventory = React.useCallback(async () => {
     setLoading(true);
@@ -84,9 +100,16 @@ function App() {
   }, []);
   React.useEffect(() => { void refreshInventory(); }, [refreshInventory]);
   React.useEffect(() => {
-    if (!token) { setShipments([]); return; }
-    request<Shipment[]>('/api/v1/shipments', { headers: { Authorization: `Bearer ${token}` } })
-      .then(setShipments).catch((error) => setShipmentError(error instanceof Error ? error.message : 'Could not load shipments.'));
+    if (!token) { setShipments([]); setTrips([]); setVehicles([]); setDrivers([]); return; }
+    const headers = { Authorization: `Bearer ${token}` };
+    Promise.all([
+      request<Shipment[]>('/api/v1/shipments', { headers }),
+      request<Trip[]>('/api/v1/trips', { headers }),
+      request<Vehicle[]>('/api/v1/trips/vehicles', { headers }),
+      request<Driver[]>('/api/v1/trips/drivers', { headers }),
+    ]).then(([shipmentRows, tripRows, vehicleRows, driverRows]) => {
+      setShipments(shipmentRows); setTrips(tripRows); setVehicles(vehicleRows); setDrivers(driverRows); setTripError('');
+    }).catch((error) => setTripError(error instanceof Error ? error.message : 'Could not load logistics data.'));
   }, [token]);
 
   const total = balances.reduce((sum, balance) => sum + balance.on_hand, 0);
@@ -175,6 +198,50 @@ function App() {
     }
   }
 
+  async function refreshTrips() {
+    const headers = { Authorization: `Bearer ${token}` };
+    const [shipmentRows, tripRows] = await Promise.all([
+      request<Shipment[]>('/api/v1/shipments', { headers }),
+      request<Trip[]>('/api/v1/trips', { headers }),
+    ]);
+    setShipments(shipmentRows);
+    setTrips(tripRows);
+  }
+
+  async function createTrip(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setTripError('');
+    try {
+      await request('/api/v1/trips', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'Idempotency-Key': idempotencyKey },
+        body: JSON.stringify(tripDraft),
+      });
+      setTripOpen(false);
+      setIdempotencyKey(crypto.randomUUID());
+      await refreshTrips();
+      setMessage('Trip assigned. The shipment route is now an ordered trip route.');
+    } catch (error) {
+      setTripError(error instanceof Error ? error.message : 'Trip could not be assigned.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function updateTrip(path: string, message: string) {
+    setBusy(true);
+    setTripError('');
+    try {
+      await request(path, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Idempotency-Key': crypto.randomUUID() } });
+      await refreshTrips();
+      setMessage(message);
+    } catch (error) {
+      setTripError(error instanceof Error ? error.message : 'Trip update failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return <main>
     <header>
       <div className="brand"><span className="mark">D</span><span>DockFlow</span></div>
@@ -191,7 +258,14 @@ function App() {
     </section>
     <section className="panel shipment-panel"><div className="panel-head"><div><p className="eyebrow">LOGISTICS</p><h2>Shipments</h2></div><span className="count">{user ? `${shipments.length} total` : 'Sign in required'}</span></div>
       {shipmentError && <p className="notice" role="alert">{shipmentError}</p>}
-      {!user ? <p className="empty">Sign in to plan shipments and reserve stock.</p> : shipments.length === 0 ? <p className="empty">No shipments yet. Create one to allocate inventory.</p> : <div className="table-wrap"><table><thead><tr><th>Shipment</th><th>Route</th><th>Manifest</th><th>Status</th><th>Actions</th></tr></thead><tbody>{shipments.map((shipment) => <tr key={shipment.id}><td><b>#{shipment.id.slice(0, 8).toUpperCase()}</b><span className="secondary">{new Date(shipment.created_at).toLocaleDateString()}</span></td><td><span className="route-sequence">{[shipment.origin, ...shipment.stops.map((stop) => stop.site), shipment.destination].join(' → ')}</span></td><td>{shipment.lines.map((line) => `${line.skuCode} × ${line.expectedQty}`).join(', ')}</td><td><span className={`state-badge ${shipment.state.toLowerCase()}`}>{shipment.state.toLowerCase()}</span></td><td className="actions-cell">{shipment.state === 'PLANNED' && <button disabled={busy} onClick={() => void shipmentCommand(shipment.id, 'reserve')}>Reserve</button>}{['PLANNED', 'ALLOCATED'].includes(shipment.state) && <button disabled={busy} onClick={() => void shipmentCommand(shipment.id, 'cancel')}>Cancel</button>}</td></tr>)}</tbody></table></div>}
+      {!user ? <p className="empty">Sign in to plan shipments and reserve stock.</p> : shipments.length === 0 ? <p className="empty">No shipments yet. Create one to allocate inventory.</p> : <div className="table-wrap"><table><thead><tr><th>Shipment</th><th>Route</th><th>Manifest</th><th>Status</th><th>Actions</th></tr></thead><tbody>{shipments.map((shipment) => <tr key={shipment.id}><td><b>#{shipment.id.slice(0, 8).toUpperCase()}</b><span className="secondary">{new Date(shipment.created_at).toLocaleDateString()}</span></td><td><span className="route-sequence">{[shipment.origin, ...shipment.stops.map((stop) => stop.site), shipment.destination].join(' → ')}</span></td><td>{shipment.lines.map((line) => `${line.skuCode} × ${line.expectedQty}`).join(', ')}</td><td><span className={`state-badge ${shipment.state.toLowerCase()}`}>{shipment.state.toLowerCase()}</span></td><td className="actions-cell">{shipment.state === 'PLANNED' && <button disabled={busy} onClick={() => void shipmentCommand(shipment.id, 'reserve')}>Reserve</button>}{shipment.state === 'ALLOCATED' && !trips.some((trip) => trip.shipment_id === shipment.id) && <button disabled={busy} onClick={() => { setTripDraft({ shipmentId: shipment.id, truckId: '', driverId: '' }); setTripError(''); setTripOpen(true); }}>Assign trip</button>}{['PLANNED', 'ALLOCATED'].includes(shipment.state) && <button disabled={busy} onClick={() => void shipmentCommand(shipment.id, 'cancel')}>Cancel</button>}</td></tr>)}</tbody></table></div>}
+    </section>
+    <section className="panel trip-panel"><div className="panel-head"><div><p className="eyebrow">FLEET / ROUTES</p><h2>Trips</h2></div><span className="count">{user ? `${trips.length} assigned` : 'Sign in required'}</span></div>
+      {tripError && <p className="notice" role="alert">{tripError}</p>}
+      {!user ? <p className="empty">Sign in to assign vehicles and drivers to allocated shipments.</p> : trips.length === 0 ? <p className="empty">No trips assigned yet. Reserve a shipment, then assign its route.</p> : <div className="trip-list">{trips.map((trip) => {
+        const currentStop = trip.stops.find((stop) => !stop.departedAt);
+        return <article className="trip-card" key={trip.id}><div className="trip-card-head"><div><p className="eyebrow">TRIP #{trip.id.slice(0, 8).toUpperCase()}</p><h3>{trip.registration}<span> · {trip.driver}</span></h3></div><span className={`state-badge ${trip.state.toLowerCase()}`}>{trip.state.toLowerCase()}</span></div><p className="trip-shipment">Shipment #{trip.shipment_id.slice(0, 8).toUpperCase()} · {trip.shipment_state.toLowerCase()}</p><div className="trip-stops">{trip.stops.map((stop) => <div className="trip-stop" key={stop.id}><span className={`trip-stop-dot ${stop.departedAt ? 'done' : stop.arrivedAt ? 'current' : ''}`}>{stop.sequence}</span><span>{stop.site}</span>{stop.arrivedAt && <small>{stop.departedAt ? 'Departed' : 'Arrived'}</small>}</div>)}</div><div className="trip-actions">{trip.state === 'ASSIGNED' && <button disabled={busy || trip.shipment_state !== 'SHIPPED'} onClick={() => void updateTrip(`/api/v1/trips/${trip.id}/start`, 'Trip started.')}>{trip.shipment_state === 'SHIPPED' ? 'Start trip' : 'Start after dispatch'}</button>}{trip.state === 'ACTIVE' && currentStop && <button disabled={busy} onClick={() => void updateTrip(`/api/v1/trips/stops/${currentStop.id}/${currentStop.arrivedAt ? 'depart' : 'arrive'}`, currentStop.arrivedAt ? `Departed ${currentStop.site}.` : `Arrived at ${currentStop.site}.`)}>{currentStop.arrivedAt ? `Depart ${currentStop.site}` : `Arrive at ${currentStop.site}`}</button>}</div></article>;
+      })}</div>}
     </section>
     <footer><span>DockFlow</span><span>Seed data · Development environment</span></footer>
 
@@ -231,6 +305,18 @@ function App() {
         <p className="form-hint">Creating the shipment does not move stock. Reserve it from the shipment list after creation.</p>
         {shipmentError && <p className="form-error" role="alert">{shipmentError}</p>}
         <div className="dialog-actions"><button type="button" onClick={() => setShipmentOpen(false)}>Cancel</button><button className="primary-button" disabled={busy}>{busy ? 'Creating…' : 'Create shipment'}</button></div>
+      </form>
+    </dialog>
+
+    <dialog ref={tripDialog} className="dialog" aria-labelledby="trip-title" onCancel={() => setTripOpen(false)}>
+      <form onSubmit={createTrip}>
+        <div className="dialog-head"><div><p className="eyebrow">FLEET / ASSIGNMENT</p><h2 id="trip-title">Assign trip</h2></div><button type="button" className="close-button" aria-label="Close trip form" onClick={() => setTripOpen(false)}>×</button></div>
+        <label>Shipment<select required value={tripDraft.shipmentId} onChange={(event) => setTripDraft({ ...tripDraft, shipmentId: event.target.value })}><option value="">Choose shipment</option>{shipments.filter((shipment) => shipment.state === 'ALLOCATED' && !trips.some((trip) => trip.shipment_id === shipment.id)).map((shipment) => <option key={shipment.id} value={shipment.id}>#{shipment.id.slice(0, 8).toUpperCase()} · {shipment.origin} to {shipment.destination}</option>)}</select></label>
+        <label>Truck<select required value={tripDraft.truckId} onChange={(event) => setTripDraft({ ...tripDraft, truckId: event.target.value })}><option value="">Choose truck</option>{vehicles.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.registration}</option>)}</select></label>
+        <label>Driver<select required value={tripDraft.driverId} onChange={(event) => setTripDraft({ ...tripDraft, driverId: event.target.value })}><option value="">Choose driver</option>{drivers.map((driver) => <option key={driver.id} value={driver.id}>{driver.name}</option>)}</select></label>
+        <p className="form-hint">The trip route copies the shipment’s origin, ordered intermediate stops, and destination.</p>
+        {tripError && <p className="form-error" role="alert">{tripError}</p>}
+        <div className="dialog-actions"><button type="button" onClick={() => setTripOpen(false)}>Cancel</button><button className="primary-button" disabled={busy}>{busy ? 'Assigning…' : 'Assign trip'}</button></div>
       </form>
     </dialog>
   </main>;

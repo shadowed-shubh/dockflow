@@ -5,6 +5,7 @@ import { authRouter } from './auth.js';
 import { pool, port } from './db.js';
 import { inventoryRouter } from './inventory.js';
 import { shipmentRouter } from './shipments.js';
+import { tripRouter } from './trips.js';
 
 const app = express();
 app.use(helmet());
@@ -13,6 +14,7 @@ app.use(cors({ origin: ['http://localhost:5173', 'http://127.0.0.1:5173'] }));
 app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/inventory', inventoryRouter);
 app.use('/api/v1/shipments', shipmentRouter);
+app.use('/api/v1/trips', tripRouter);
 
 app.get('/health', async (_req, res) => {
   try {

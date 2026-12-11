@@ -24,6 +24,12 @@ try {
   for (const [code, name, barcode, unit] of skus) {
     await client.query(`INSERT INTO skus(owner_id, code, name, barcode, unit) VALUES ($1, $2, $3, $4, $5) ON CONFLICT(owner_id, code) DO NOTHING`, [ownerId, code, name, barcode, unit]);
   }
+  for (const registration of ['MH-12-DF-001', 'MH-14-DF-002', 'MH-04-DF-003']) {
+    await client.query('INSERT INTO trucks(registration) VALUES ($1) ON CONFLICT(registration) DO NOTHING', [registration]);
+  }
+  for (const name of ['Aarav Deshmukh', 'Mira Kulkarni', 'Kabir Patil']) {
+    await client.query('INSERT INTO drivers(name) VALUES ($1) ON CONFLICT(name) DO NOTHING', [name]);
+  }
   const external = await client.query(`INSERT INTO locations(kind, name) VALUES ('EXTERNAL', 'Opening Stock') ON CONFLICT (name) WHERE site_id IS NULL DO NOTHING RETURNING id`);
   const externalId = external.rows[0]?.id ?? (await client.query(`SELECT id FROM locations WHERE kind = 'EXTERNAL' AND name = 'Opening Stock'`)).rows[0].id;
   const siteRows = (await client.query(`SELECT id, name, city FROM sites ORDER BY name`)).rows as { id: string; name: string; city: string }[];

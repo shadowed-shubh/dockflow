@@ -1,6 +1,6 @@
 # DockFlow
 
-DockFlow is a warehouse and fleet control tower for tracking inventory across sites and planning shipments. It provides a PostgreSQL-backed inventory ledger, shipment reservations, and ordered route planning, with a React control tower UI.
+DockFlow is a warehouse and fleet control tower for tracking inventory across sites and planning shipments. It provides a PostgreSQL-backed inventory ledger, shipment reservations, ordered route planning, and truck/driver trip assignment, with a React control tower UI.
 
 ## Start locally
 
