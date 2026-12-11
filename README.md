@@ -89,6 +89,7 @@ apps/api/       Express API, PostgreSQL migrations, and seed script
 apps/web/       React and Vite control tower
 compose.yaml    Local PostgreSQL service
 PDR.md          Product and architecture requirements
+PROGRESS.md     Work log, verification status, and next steps
 ```
 
 ## Roadmap
