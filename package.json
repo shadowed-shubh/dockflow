@@ -1,0 +1,12 @@
+{
+  "name": "dockflow",
+  "private": true,
+  "packageManager": "pnpm@10.11.0",
+  "scripts": {
+    "dev": "pnpm --parallel --filter @dockflow/api --filter @dockflow/web dev",
+    "build": "pnpm --recursive build",
+    "typecheck": "pnpm --recursive typecheck",
+    "db:migrate": "pnpm --filter @dockflow/api db:migrate",
+    "db:seed": "pnpm --filter @dockflow/api db:seed"
+  }
+}
